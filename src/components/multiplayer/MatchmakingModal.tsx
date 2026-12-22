@@ -22,14 +22,14 @@ export const MatchmakingModal: FC = () => {
   const isRoyale = searchMode.includes('royale')
 
   const MODE_TITLES: Record<string, string> = {
-    ranked_royale: '👑 Royale Strategy (Ranked)',
-    royale: '👑 Royale Strategy (Ranked)',
-    unranked_royale: '⚔️ Royale Casual (Unranked)',
-    ranked_normal: '♟️ Classic Chess (Ranked)',
-    normal: '♟️ Classic Chess (Casual)',
-    unranked_normal: '☕ Classic Casual (Unranked)',
+    ranked_royale: 'Royale Strategy (Ranked)',
+    royale: 'Royale Strategy (Ranked)',
+    unranked_royale: 'Royale Casual (Unranked)',
+    ranked_normal: 'Classic Chess (Ranked)',
+    normal: 'Classic Chess (Casual)',
+    unranked_normal: 'Classic Casual (Unranked)',
   }
-  const modeLabel = MODE_TITLES[searchMode] || (isRoyale ? '👑 Royale Strategy' : '♟️ Normal Chess')
+  const modeLabel = MODE_TITLES[searchMode] || (isRoyale ? 'Royale Strategy' : 'Normal Chess')
 
   return (
     <div className="matchmaking-overlay">
@@ -46,7 +46,7 @@ export const MatchmakingModal: FC = () => {
 
         {/* Status text */}
         <div className="matchmaking-text-group">
-          <h3 className="matchmaking-title">Scanning the High Seas...</h3>
+          <h3 className="matchmaking-title">Searching for an opponent...</h3>
           <p className="matchmaking-sub">Searching for an opponent in {modeLabel}</p>
         </div>
 
@@ -61,6 +61,10 @@ export const MatchmakingModal: FC = () => {
         {error && (
           <div className="matchmaking-error">
             <span>{error}</span>
+            <button onClick={async () => {
+              await multiplayerStore.cancelMatchmaking()
+              await multiplayerStore.startMatchmaking(searchMode)
+            }}>Try again</button>
           </div>
         )}
 

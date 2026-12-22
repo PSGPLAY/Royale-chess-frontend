@@ -28,8 +28,8 @@ export interface RoyalEconomyConfig {
 /**
  * Royal Mode Economy Config:
  * Starts with 4 coins and King only.
- * Non-captures earn 1 coin; captures earn half the captured piece's price, rounded up.
- * Pawn: 1 coin, Knight: 2 coins, Bishop: 2 coins, Rook: 3 coins, Queen: 4 coins.
+ * Non-captures earn 1 coin; captures use the configured bounty.
+ * Prices and bounties mirror the server for local games.
  */
 export const DEFAULT_ROYAL_CONFIG: RoyalEconomyConfig = {
   initialCurrency: 4, // 4 coins starting capital
@@ -37,10 +37,10 @@ export const DEFAULT_ROYAL_CONFIG: RoyalEconomyConfig = {
   rewardPerMove: 1, // +1 coin on a legal move that does not capture
   rewardPerCapture: {
     p: 1,
-    n: 1,
-    b: 1,
-    r: 2,
-    q: 2,
+    n: 2,
+    b: 2,
+    r: 3,
+    q: 5,
     k: 0,
   },
   shopItems: [
@@ -49,43 +49,43 @@ export const DEFAULT_ROYAL_CONFIG: RoyalEconomyConfig = {
       name: 'Crewman',
       title: 'Pawn (1 Coin)',
       cost: 1,
-      icon: '⚓',
+      icon: 'P',
       color: '#1d63ea',
       description: 'Stout frontline sailor with steady advance',
     },
     {
       type: 'n',
       name: 'Guardian',
-      title: 'Knight (2 Coins)',
-      cost: 2,
-      icon: '🐴',
+      title: 'Knight (4 Coins)',
+      cost: 4,
+      icon: 'N',
       color: '#2563eb',
       description: 'Leaping armored war steed',
     },
     {
       type: 'b',
       name: 'Navigator',
-      title: 'Bishop (2 Coins)',
-      cost: 2,
-      icon: '🔭',
+      title: 'Bishop (4 Coins)',
+      cost: 4,
+      icon: 'B',
       color: '#059669',
       description: 'Diagonal sea surveyor with long-range sight',
     },
     {
       type: 'r',
       name: 'Citadel',
-      title: 'Rook (3 Coins)',
-      cost: 3,
-      icon: '🏰',
+      title: 'Rook (5 Coins)',
+      cost: 5,
+      icon: 'R',
       color: '#d97706',
       description: 'Heavy coastal fortress with broad artillery',
     },
     {
       type: 'q',
       name: 'Sovereign',
-      title: 'Queen (4 Coins)',
-      cost: 4,
-      icon: '👑',
+      title: 'Queen (8 Coins)',
+      cost: 8,
+      icon: 'Q',
       color: '#7c3aed',
       description: 'Supreme commanding queen with omnidirectional sight',
     },

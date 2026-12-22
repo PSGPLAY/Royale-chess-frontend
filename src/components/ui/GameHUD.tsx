@@ -1,7 +1,6 @@
 import type { FC } from 'react'
-import { Coins, ShieldAlert, X, RotateCw, ScrollText } from 'lucide-react'
+import { Coins, ShieldAlert, X, RotateCw } from 'lucide-react'
 import { useGameStore, gameStore } from '../../state/gameStore'
-import { boardStore } from '../../state/boardStore'
 import { useRoyalModeStore, royalModeStore, SHOP_RELOAD_COST } from '../../royal/royalModeStore'
 import { useMultiplayerStore } from '../../state/multiplayerStore'
 import { chessEngine } from '../../engine/chessEngine'
@@ -32,36 +31,29 @@ export const GameHUD: FC = () => {
 
   return (
     <footer className={`game-hud-bar ${gameMode === 'royal' ? 'has-royal-shop' : 'classic-hud'}`}>
-      {/* 1. Battle Log / Move History Drawer Button */}
-      <button
-        className="hud-chat-btn"
-        onClick={() => boardStore.toggleHistory()}
-        title="View Match Move History & Battle Log"
-      >
-        <ScrollText size={20} />
-      </button>
-
-      {/* 2. Match Coin Purse / Wallet */}
-      <div
-        className={`currency-bottle-card ${activeColor === 'w' ? 'glow-blue' : 'glow-red'}`}
-        title="Earn +1 coin on every move! Spend coins to recruit pieces."
-      >
-        <div className="bottle-icon-wrapper">
-          <div className="potion-glow" />
-          <span className="potion-emoji">🪙</span>
+      {/* 1. Match Coin Purse / Wallet (Royale Mode only) */}
+      {gameMode === 'royal' && (
+        <div
+          className={`currency-bottle-card ${activeColor === 'w' ? 'glow-blue' : 'glow-red'}`}
+          title="Earn +1 coin on every move! Spend coins to recruit pieces."
+        >
+          <div className="bottle-icon-wrapper">
+            <div className="potion-glow" />
+            <Coins size={20} className="potion-emoji" />
+          </div>
+          <div className="currency-numbers">
+            <span className="curr-amount">
+              {currentFunds}{' '}
+              <small style={{ fontSize: '0.65em', color: '#ffd700' }}>COINS</small>
+            </span>
+            <span className="curr-max">
+              {isOnlineMatch
+                ? `${activeColor === 'w' ? 'Blue' : 'Red'} (You) | Opponent: ${activeColor === 'w' ? wallets.b : wallets.w}`
+                : `+1 per move | B:${wallets.w} R:${wallets.b}`}
+            </span>
+          </div>
         </div>
-        <div className="currency-numbers">
-          <span className="curr-amount">
-            {currentFunds}{' '}
-            <small style={{ fontSize: '0.65em', color: '#ffd700' }}>COINS</small>
-          </span>
-          <span className="curr-max">
-            {isOnlineMatch
-              ? `${activeColor === 'w' ? 'Blue' : 'Red'} (You) | Opponent: ${activeColor === 'w' ? wallets.b : wallets.w}`
-              : `+1 per move | B:${wallets.w} R:${wallets.b}`}
-          </span>
-        </div>
-      </div>
+      )}
 
       {/* 3. 3-Slot Purchasable Strategy Cards Deck + Reload Button (Active in Royal Mode) */}
       {gameMode === 'royal' && (
@@ -77,9 +69,8 @@ export const GameHUD: FC = () => {
             return (
               <div
                 key={`slot-${slotIdx}-${pieceType}`}
-                className={`hud-unit-card ${canAfford ? 'affordable' : 'unaffordable'} ${
-                  isSelected ? 'selected-shop-card' : ''
-                }`}
+                className={`hud-unit-card ${canAfford ? 'affordable' : 'unaffordable'} ${isSelected ? 'selected-shop-card' : ''
+                  }`}
                 tabIndex={0}
                 onClick={() => {
                   if (!isMyTurn) return
@@ -116,10 +107,10 @@ export const GameHUD: FC = () => {
               !isMyTurn
                 ? "Wait for opponent's turn"
                 : isKingInCheck
-                ? "Cannot reroll while your King is in check! Block or move your King."
-                : canAffordReload
-                ? 'Reroll Your 3 Shop Slots (Costs 1 Coin & Skips Your Turn)'
-                : 'Need at least 1 Coin to Reroll'
+                  ? "Cannot reroll while your King is in check! Block or move your King."
+                  : canAffordReload
+                    ? 'Reroll Your 3 Shop Slots (Costs 1 Coin & Skips Your Turn)'
+                    : 'Need at least 1 Coin to Reroll'
             }
           >
             <RotateCw size={15} className="reload-icon" />
@@ -153,8 +144,8 @@ export const GameHUD: FC = () => {
               ? 'Your Turn!'
               : "Opponent's Turn"
             : turn === 'w'
-            ? 'Blue Turn'
-            : 'Red Turn'}
+              ? 'Blue Turn'
+              : 'Red Turn'}
         </span>
       </div>
     </footer>

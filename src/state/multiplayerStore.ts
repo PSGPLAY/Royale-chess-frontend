@@ -6,7 +6,17 @@ import { royalModeStore } from '../royal/royalModeStore'
 import { navigationStore } from './appNavigationStore'
 import { authStore } from './authStore'
 import { getGuestDisplayName } from '../utils/guestSession'
+import { audioEngine } from '../audio/audioEngine'
 import type { PieceType, PieceColor, SquareName } from '../types/chess'
+
+export interface MatchChatMessage {
+  id: string
+  sender: string
+  senderRole: 'w' | 'b'
+  text: string
+  timestamp: number
+  isMine: boolean
+}
 
 export interface MultiplayerState {
   isSearching: boolean
@@ -16,6 +26,9 @@ export interface MultiplayerState {
   myRole: 'w' | 'b' | null // 'w' = Blue, 'b' = Red
   isOnlineMatch: boolean
   error: string | null
+  chatMessages: MatchChatMessage[]
+  unreadChatCount: number
+  isChatOpen: boolean
 }
 
 type Listener = () => void
@@ -29,6 +42,9 @@ class MultiplayerStore {
     myRole: null,
     isOnlineMatch: false,
     error: null,
+    chatMessages: [],
+    unreadChatCount: 0,
+    isChatOpen: false,
   }
 
   private listeners = new Set<Listener>()
@@ -58,6 +74,9 @@ class MultiplayerStore {
       error: null,
       activeMatch: null,
       myRole: null,
+      chatMessages: [],
+      unreadChatCount: 0,
+      isChatOpen: false,
     })
 
     // Start timer counter + auto-poll fallback to ensure mobile and PC sync instantly
@@ -69,10 +88,16 @@ class MultiplayerStore {
       if (this.state.isSearching && curMatch && curMatch.status === 'waiting') {
         try {
           const fresh = await api.getMatch(curMatch.id)
+          if (!this.state.isSearching) return
           if (fresh.status === 'active') {
             const assignedRole = this.resolveRoleFromMatch(fresh, this.state.myRole || 'w')
             this.setState({ myRole: assignedRole })
             this.onMatchReady(fresh, assignedRole)
+          } else if (fresh.status === 'abandoned' || fresh.status === 'completed') {
+            if (this.timerInterval) clearInterval(this.timerInterval)
+            this.timerInterval = null
+            this.cleanupWebSocket()
+            this.setState({ activeMatch: null, error: 'This search expired. Please try again.' })
           }
         } catch {
           // ignore network glitch
@@ -85,6 +110,7 @@ class MultiplayerStore {
       const guestName = user ? '' : getGuestDisplayName()
 
       const result = await api.matchmake(mode, guestName)
+      api.saveMatchToken(result.match.id, result.seat_token)
 
       this.setState({
         activeMatch: result.match,
@@ -100,8 +126,18 @@ class MultiplayerStore {
       }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Matchmaking failed'
-      this.cancelMatchmaking()
-      this.setState({ error: msg })
+      if (this.timerInterval) {
+        clearInterval(this.timerInterval)
+        this.timerInterval = null
+      }
+      this.cleanupWebSocket()
+      this.setState({
+        isSearching: true,
+        activeMatch: null,
+        myRole: null,
+        isOnlineMatch: false,
+        error: msg,
+      })
     }
   }
 
@@ -127,6 +163,9 @@ class MultiplayerStore {
       activeMatch: null,
       myRole: null,
       isOnlineMatch: false,
+      chatMessages: [],
+      unreadChatCount: 0,
+      isChatOpen: false,
     })
   }
 
@@ -149,15 +188,24 @@ class MultiplayerStore {
       this.timerInterval = null
     }
 
+    if (this.state.isOnlineMatch && this.state.activeMatch?.id === match.id && !this.state.isSearching) {
+      return
+    }
+
     this.setState({
       isSearching: false,
       isOnlineMatch: true,
       activeMatch: match,
       myRole,
+      error: null,
     })
 
     // Setup local game engine to mirror server match state
-    this.syncMatchState(match)
+    try {
+      this.syncMatchState(match)
+    } catch {
+      // Ensure transition to game screen still proceeds
+    }
 
     // Switch navigation to the game screen based on mode
     const isRoyale = match.mode.includes('royale')
@@ -185,7 +233,10 @@ class MultiplayerStore {
           const data = JSON.parse(event.data)
 
           if (data.type === 'match_start') {
-            const assignedRole = data.creator_role || this.resolveRoleFromMatch(data.match, this.state.myRole || 'w')
+            const assignedRole = this.resolveRoleFromMatch(
+              data.match,
+              data.creator_role || this.state.myRole || 'w'
+            )
             this.setState({ myRole: assignedRole })
             if (this.ws?.readyState === WebSocket.OPEN) {
               this.ws.send(JSON.stringify({
@@ -200,8 +251,16 @@ class MultiplayerStore {
             }
           } else if (data.type === 'sync_state') {
             if (data.match) {
-              this.syncMatchState(data.match)
+              // The opponent may join before the socket finishes connecting.
+              if (this.state.isSearching && data.match.status === 'active') {
+                const assignedRole = this.resolveRoleFromMatch(data.match, this.state.myRole || role || 'w')
+                this.onMatchReady(data.match, assignedRole)
+              } else {
+                this.syncMatchState(data.match)
+              }
             }
+          } else if (data.type === 'chat_message') {
+            this.handleIncomingChat(data)
           }
         } catch {
           // ignore parse error
@@ -249,7 +308,94 @@ class MultiplayerStore {
       isOnlineMatch: false,
       activeMatch: null,
       myRole: null,
+      chatMessages: [],
+      unreadChatCount: 0,
+      isChatOpen: false,
     })
+  }
+
+  // ── In-Match Chat ────────────────────────────────────────────────────────
+
+  private handleIncomingChat = (data: {
+    sender?: string
+    sender_role?: string
+    text?: string
+  }) => {
+    const text = typeof data.text === 'string' ? data.text.trim() : ''
+    if (!text) return
+
+    const senderRole: 'w' | 'b' =
+      data.sender_role === 'w' || data.sender_role === 'b'
+        ? data.sender_role
+        : data.sender === 'Blue'
+        ? 'w'
+        : 'b'
+
+    const match = this.state.activeMatch
+    const senderName =
+      senderRole === 'w'
+        ? match?.white_username || 'Blue'
+        : match?.black_username || 'Red'
+
+    const isMine = this.state.myRole !== null && senderRole === this.state.myRole
+    if (!isMine) {
+      audioEngine.playButtonClick()
+    }
+
+    const msg: MatchChatMessage = {
+      id: `chat-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      sender: senderName,
+      senderRole,
+      text,
+      timestamp: Date.now(),
+      isMine,
+    }
+
+    this.setState({
+      chatMessages: [...this.state.chatMessages.slice(-99), msg],
+      unreadChatCount: this.state.isChatOpen ? 0 : this.state.unreadChatCount + (isMine ? 0 : 1),
+    })
+  }
+
+  toggleChat = () => {
+    const nextOpen = !this.state.isChatOpen
+    this.setState({
+      isChatOpen: nextOpen,
+      unreadChatCount: nextOpen ? 0 : this.state.unreadChatCount,
+    })
+  }
+
+  setChatOpen = (open: boolean) => {
+    this.setState({
+      isChatOpen: open,
+      unreadChatCount: open ? 0 : this.state.unreadChatCount,
+    })
+  }
+
+  sendChatMessage = (rawText: string, localRole: 'w' | 'b' = 'w'): boolean => {
+    const text = rawText.trim().slice(0, 500)
+    if (!text) return false
+
+    if (this.state.isOnlineMatch) {
+      if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
+        return false
+      }
+      this.ws.send(JSON.stringify({ action: 'chat', text }))
+      return true
+    }
+
+    const msg: MatchChatMessage = {
+      id: `chat-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      sender: localRole === 'w' ? 'Blue' : 'Red',
+      senderRole: localRole,
+      text,
+      timestamp: Date.now(),
+      isMine: true,
+    }
+    this.setState({
+      chatMessages: [...this.state.chatMessages.slice(-99), msg],
+    })
+    return true
   }
 
   // ── Sync Server Match to Local State ──────────────────────────────────────

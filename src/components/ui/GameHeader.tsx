@@ -1,5 +1,5 @@
 import type { FC } from 'react'
-import { RotateCcw, Home, ScrollText, Flag } from 'lucide-react'
+import { RotateCcw, Home, Flag, MessageSquare, ScrollText } from 'lucide-react'
 import { useGameStore, gameStore } from '../../state/gameStore'
 import { useBoardStore, boardStore } from '../../state/boardStore'
 import { useRoyalModeStore } from '../../royal/royalModeStore'
@@ -12,17 +12,21 @@ import { GAME_MODES } from '../../state/gameModeConfig'
  * Shows live dynamic action history and quick access to the full battle log.
  */
 export const GameHeader: FC = () => {
-  const { selectedSquare, statusMessage, isCheck, isCheckmate, moveHistory } = useGameStore()
+  const { selectedSquare, validMoves, pieces, turn, statusMessage, isCheck, isCheckmate, moveHistory } = useGameStore()
   const { hoveredSquare, isHistoryOpen } = useBoardStore()
+
+  const captureTargetsCount = selectedSquare
+    ? validMoves.filter((sq) => pieces.some((p) => p.square === sq && p.color !== turn)).length
+    : 0
   const { gameMode } = useRoyalModeStore()
   const { activeModeId } = useNavigationStore()
-  const { isOnlineMatch, myRole, activeMatch } = useMultiplayerStore()
+  const { isOnlineMatch, myRole, activeMatch, isChatOpen, unreadChatCount } = useMultiplayerStore()
 
   const currentMode = GAME_MODES.find((m) => m.id === activeModeId)
 
   const opponentName = myRole === 'w'
-    ? (activeMatch?.black_username || 'Red Commander')
-    : (activeMatch?.white_username || 'Blue Commander')
+    ? (activeMatch?.black_username || 'Red Player')
+    : (activeMatch?.white_username || 'Blue Player')
 
   const handleExitMenu = async () => {
     if (isOnlineMatch && activeMatch && activeMatch.status === 'active') {
@@ -71,44 +75,26 @@ export const GameHeader: FC = () => {
         <div className={`active-mode-badge ${gameMode === 'royal' ? 'royal-badge' : 'normal-badge'}`}>
           <span>
             {isOnlineMatch
-              ? `🌐 Online: ${myRole === 'w' ? 'Blue' : 'Red'} vs ${opponentName}`
+              ? `Online: ${myRole === 'w' ? 'Blue' : 'Red'} vs ${opponentName}`
               : currentMode?.title || (gameMode === 'royal' ? 'Royale Mode' : 'Normal Chess')}
           </span>
         </div>
       </div>
 
-      {/* Dynamic Live Action Timeline Strip */}
-      <div className="timeline-strip">
-        {moveHistory.length === 0 ? (
-          <div className="timeline-empty-hint">
-            <span>⚔️ Awaiting First Action...</span>
-          </div>
-        ) : (
-          moveHistory.slice(-14).map((entry, idx, arr) => {
-            const isSelected = selectedSquare && selectedSquare.toLowerCase() === entry.toSquare.toLowerCase()
-            const teamClass = entry.player === 'w' ? 'blue' : 'red'
-
-            return (
-              <div
-                key={entry.id}
-                className={`timeline-shield ${teamClass} ${isSelected ? 'highlight' : ''}`}
-                title={entry.description}
-                onClick={() => {
-                  if (entry.toSquare !== '--') {
-                    boardStore.selectSquare(entry.toSquare)
-                  }
-                }}
-              >
-                <div className="shield-icon">{entry.icon}</div>
-                <span className="shield-coord">{entry.toSquare.toUpperCase()}</span>
-                {idx < arr.length - 1 && <span className="timeline-arrow">›</span>}
-              </div>
-            )
-          })
-        )}
-      </div>
-
       <div className="header-status-group">
+        {/* Toggle Match Chat Panel */}
+        <button
+          className={`btn-history-toggle btn-chat-toggle ${isChatOpen ? 'active' : ''}`}
+          onClick={() => multiplayerStore.toggleChat()}
+          title="Open Match Chat"
+        >
+          <MessageSquare size={14} />
+          <span>Chat</span>
+          {unreadChatCount > 0 && (
+            <span className="chat-unread-badge">{unreadChatCount > 9 ? '9+' : unreadChatCount}</span>
+          )}
+        </button>
+
         {/* Toggle Battle Log & Move History Panel */}
         <button
           className={`btn-history-toggle ${isHistoryOpen ? 'active' : ''}`}
@@ -122,6 +108,18 @@ export const GameHeader: FC = () => {
         <div className={`status-pill ${isCheckmate ? 'danger' : isCheck ? 'warning' : ''}`}>
           <span>{statusMessage}</span>
         </div>
+
+        {selectedSquare && (
+          <div className={`rc-capture-hint-pill ${captureTargetsCount > 0 ? 'can-capture' : 'no-capture'}`}>
+            <span>
+              {captureTargetsCount > 0
+                ? `${captureTargetsCount} Capture${captureTargetsCount > 1 ? 's' : ''} Available`
+                : validMoves.length > 0
+                  ? 'Move Only (No Captures)'
+                  : 'Blocked (No Moves)'}
+            </span>
+          </div>
+        )}
 
         <div className="board-info-pill">
           <span className="label">Square:</span>

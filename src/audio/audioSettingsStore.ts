@@ -10,16 +10,47 @@ import { audioEngine } from './audioEngine'
 export interface AudioSettings {
   isMuted: boolean
   masterVolume: number
+  ambientVolume: number
+  sfxVolume: number
   ambientEnabled: boolean
 }
 
 type Listener = () => void
 
-class AudioSettingsStore {
-  private state: AudioSettings = {
+function loadInitialAudioSettings(): AudioSettings {
+  const defaults: AudioSettings = {
     isMuted: false,
     masterVolume: 0.75,
-    ambientEnabled: false, // Default to crisp clean game audio with zero background hiss
+    ambientVolume: 0,
+    sfxVolume: 1.0,
+    ambientEnabled: false,
+  }
+  if (typeof window === 'undefined') return defaults
+  try {
+    const raw = localStorage.getItem('rc_user_settings')
+    if (!raw) return defaults
+    const parsed = JSON.parse(raw) as Record<string, unknown>
+    const masterVolume = typeof parsed.masterVol === 'number' ? Math.max(0, Math.min(1, parsed.masterVol / 100)) : defaults.masterVolume
+    const sfxVolume = typeof parsed.sfxVol === 'number' ? Math.max(0, Math.min(1, parsed.sfxVol / 100)) : defaults.sfxVolume
+    return {
+      isMuted: false,
+      masterVolume,
+      ambientVolume: 0,
+      sfxVolume,
+      ambientEnabled: false,
+    }
+  } catch {
+    return defaults
+  }
+}
+
+class AudioSettingsStore {
+  private state: AudioSettings = loadInitialAudioSettings()
+
+  constructor() {
+    audioEngine.setMasterVolume(this.state.masterVolume)
+    audioEngine.setAmbientVolume(this.state.ambientVolume)
+    audioEngine.setSfxVolume(this.state.sfxVolume)
   }
 
   private listeners = new Set<Listener>()
@@ -46,20 +77,25 @@ class AudioSettingsStore {
     this.setState({ masterVolume: audioEngine.masterVolume })
   }
 
+  setSfxVolume = (v: number): void => {
+    audioEngine.setSfxVolume(v)
+    this.setState({ sfxVolume: v })
+  }
+
+  setAmbientVolume = (_v: number): void => {
+    void _v
+    audioEngine.setAmbientVolume(0)
+    audioEngine.stopAmbient()
+    this.setState({ ambientVolume: 0, ambientEnabled: false })
+  }
+
   toggleAmbient = (): void => {
-    const next = !this.state.ambientEnabled
-    if (next) {
-      audioEngine.startAmbient()
-    } else {
-      audioEngine.stopAmbient()
-    }
-    this.setState({ ambientEnabled: next })
+    audioEngine.stopAmbient()
+    this.setState({ ambientEnabled: false, ambientVolume: 0 })
   }
 
   startAmbientIfEnabled = (): void => {
-    if (this.state.ambientEnabled && !this.state.isMuted) {
-      audioEngine.startAmbient()
-    }
+    audioEngine.stopAmbient()
   }
 
   stopAmbient = (): void => {

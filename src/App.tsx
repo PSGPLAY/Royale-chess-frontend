@@ -1,82 +1,84 @@
 import type { FC } from 'react'
-import { useEffect } from 'react'
-import { BoardScene } from './components/3d/BoardScene'
-import { GameHeader } from './components/ui/GameHeader'
-import { PlayerBanners } from './components/ui/PlayerBanners'
-import { GameHUD } from './components/ui/GameHUD'
-import { GameOverModal } from './components/ui/GameOverModal'
-import { PromotionModal } from './components/ui/PromotionModal'
-import { AudioControls } from './components/ui/AudioControls'
-import { MoveHistoryPanel } from './components/ui/MoveHistoryPanel'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { LandingPage } from './components/landing/LandingPage'
 import { AuthModal } from './components/auth/AuthModal'
-import { ProfileModal } from './components/profile/ProfileModal'
+import { ProfilePage } from './components/profile/ProfilePage'
+import { SettingsPage } from './components/settings/SettingsPage'
 import { MatchmakingModal } from './components/multiplayer/MatchmakingModal'
 import { useNavigationStore } from './state/appNavigationStore'
-import { useGameStore } from './state/gameStore'
-import { useGameAudio } from './audio/useGameAudio'
-import { audioSettingsStore } from './audio/audioSettingsStore'
+import { useAuthStore } from './state/authStore'
+import { api } from './api/client'
 import './App.css'
 
-/**
- * GameScreen
- * Mounts the 3D board + UI overlays and hooks up audio.
- * Kept separate so audio only starts when a match is active.
- */
-const GameScreen: FC = () => {
-  const { turn, isCheck, isCheckmate, isDraw, lastMove, capturedPieces, gameOver, pendingPromotion } =
-    useGameStore()
+const GameScreen = lazy(() => import('./components/game/GameScreen'))
+const ReplayScreen = lazy(() => import('./components/replay/ReplayScreen'))
 
-  // Wire game state → sound effects (runs on every state change)
-  useGameAudio({
-    turn,
-    isCheck,
-    isCheckmate,
-    isDraw,
-    lastMove,
-    capturedPieces,
-    gameOver,
-    pendingPromotion,
-  })
+/** Global friend-request toast rendered at App level so it works on every screen */
+const FriendRequestNotifier: FC = () => {
+  const { isAuthenticated } = useAuthStore()
+  const [toast, setToast] = useState<string | null>(null)
+  const prevCountRef = useRef<number>(0)
+  const toastTimerRef = useRef<number | null>(null)
 
-  // Start ambient ocean loop when game screen mounts
   useEffect(() => {
-    audioSettingsStore.startAmbientIfEnabled()
-    return () => {
-      audioSettingsStore.stopAmbient()
+    if (!isAuthenticated) {
+      prevCountRef.current = 0
+      return
     }
-  }, [])
 
+    let cancelled = false
+
+    // Seed the initial count so we only toast on *new* requests
+    api.getFriends()
+      .then((data) => {
+        if (!cancelled) prevCountRef.current = data.received_requests.length
+      })
+      .catch(() => {})
+
+    const interval = window.setInterval(() => {
+      if (document.hidden) return
+      api.getFriends()
+        .then((data) => {
+          if (cancelled) return
+          const newCount = data.received_requests.length
+          if (newCount > prevCountRef.current) {
+            let notifEnabled = true
+            try {
+              const saved = localStorage.getItem('rc_user_settings')
+              if (saved) {
+                const parsed = JSON.parse(saved) as Record<string, unknown>
+                if (parsed.notifFriendReq === false) notifEnabled = false
+              }
+            } catch {
+              // ignore
+            }
+            if (notifEnabled) {
+              const delta = newCount - prevCountRef.current
+              setToast(`You have ${delta} new friend request${delta > 1 ? 's' : ''}!`)
+              if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current)
+              toastTimerRef.current = window.setTimeout(() => setToast(null), 7000)
+            }
+          }
+          prevCountRef.current = newCount
+        })
+        .catch(() => {})
+    }, 30000)
+
+    return () => {
+      cancelled = true
+      window.clearInterval(interval)
+      if (toastTimerRef.current) {
+        window.clearTimeout(toastTimerRef.current)
+        toastTimerRef.current = null
+      }
+    }
+  }, [isAuthenticated])
+
+  if (!toast) return null
   return (
-    <div className="game-container">
-      {/* Fullscreen Fixed Top-Down 3D WebGL Canvas */}
-      <div className="canvas-wrapper">
-        <BoardScene />
-      </div>
-
-      {/* Strategy Game UI Overlay */}
-      <div className="ui-overlay">
-        {/* Top Turn & Timeline Banner with Exit Menu */}
-        <GameHeader />
-
-        {/* Floating Chess.com-style Player Cards (Opponent at Top, You at Bottom) */}
-        <PlayerBanners />
-
-        {/* Bottom Economy & Card Shop Bar */}
-        <GameHUD />
-      </div>
-
-      {/* Audio Controls Widget (top-right corner) */}
-      <AudioControls />
-
-      {/* Victory & Game Over Modal Dialog */}
-      <GameOverModal />
-
-      {/* Match Battle Log / Move History Drawer */}
-      <MoveHistoryPanel />
-
-      {/* Pawn Promotion Selector Modal */}
-      <PromotionModal />
+    <div className="rc-global-friend-toast" onClick={() => setToast(null)} title="Click to dismiss">
+      <span>{toast}</span>
+      <span className="rc-gft-dismiss" aria-label="Dismiss">x</span>
     </div>
   )
 }
@@ -86,13 +88,24 @@ export const App: FC = () => {
 
   return (
     <>
-      {/* 1. Active Screen (Landing Page or 3D Match) */}
-      {currentScreen === 'landing' ? <LandingPage /> : <GameScreen />}
+      <Suspense fallback={<div className="app-screen-loading" role="status">Loading game…</div>}>
+        {currentScreen === 'landing'
+          ? <LandingPage />
+          : currentScreen === 'profile'
+            ? <ProfilePage />
+            : currentScreen === 'settings'
+              ? <SettingsPage />
+              : currentScreen === 'replay'
+                ? <ReplayScreen />
+                : <GameScreen />}
+      </Suspense>
 
-      {/* 2. Global Modals for Auth, Profile & Online Matchmaking */}
+      {/* Global authentication and matchmaking overlays */}
       <AuthModal />
-      <ProfileModal />
       <MatchmakingModal />
+
+      {/* Global friend-request notifier (polls every 15 s across all screens) */}
+      <FriendRequestNotifier />
     </>
   )
 }

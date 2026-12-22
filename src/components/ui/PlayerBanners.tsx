@@ -1,5 +1,5 @@
 import type { FC } from 'react'
-import { Trophy, Coins, Swords } from 'lucide-react'
+import { Trophy, Coins, Swords, Crown, Shield } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useGameStore } from '../../state/gameStore'
 import { multiplayerStore, useMultiplayerStore } from '../../state/multiplayerStore'
@@ -13,32 +13,40 @@ export const PlayerBanners: FC = () => {
   const { isOnlineMatch, myRole, activeMatch } = useMultiplayerStore()
   const { user } = useAuthStore()
   const { gameMode, wallets } = useRoyalModeStore()
-  const [clockNow, setClockNow] = useState(Date.now())
-  const [clockBaseline, setClockBaseline] = useState({ white: 600000, black: 600000, receivedAt: Date.now() })
+  const clockBaseline = useRef({ white: 600000, black: 600000, receivedAt: 0 })
+  const [clockDisplay, setClockDisplay] = useState({ white: 600000, black: 600000 })
   const clockClaimedFor = useRef<string | null>(null)
 
-  useEffect(() => {
-    const interval = window.setInterval(() => setClockNow(Date.now()), 200)
-    return () => window.clearInterval(interval)
-  }, [])
+  const activeMatchId = activeMatch?.id
+  const matchUpdatedAt = activeMatch?.updated_at
+  const whiteTimeRemaining = activeMatch?.white_time_remaining_ms
+  const blackTimeRemaining = activeMatch?.black_time_remaining_ms
+  const matchStatus = activeMatch?.status
+  const matchTurn = activeMatch?.turn
 
   useEffect(() => {
-    if (!activeMatch) return
-    setClockBaseline({
-      white: activeMatch.white_time_remaining_ms,
-      black: activeMatch.black_time_remaining_ms,
-      receivedAt: Date.now(),
-    })
+    if (activeMatchId && whiteTimeRemaining !== undefined && blackTimeRemaining !== undefined) {
+      clockBaseline.current = {
+        white: whiteTimeRemaining,
+        black: blackTimeRemaining,
+        receivedAt: performance.now(),
+      }
+    }
     clockClaimedFor.current = null
-  }, [activeMatch?.id, activeMatch?.updated_at, activeMatch?.white_time_remaining_ms, activeMatch?.black_time_remaining_ms])
 
-  const elapsed = activeMatch?.status === 'active' && activeMatch.turn === 'w'
-    ? Math.max(0, clockNow - clockBaseline.receivedAt)
-    : activeMatch?.status === 'active' && activeMatch.turn === 'b'
-      ? Math.max(0, clockNow - clockBaseline.receivedAt)
-      : 0
-  const whiteMs = Math.max(0, clockBaseline.white - (activeMatch?.turn === 'w' ? elapsed : 0))
-  const blackMs = Math.max(0, clockBaseline.black - (activeMatch?.turn === 'b' ? elapsed : 0))
+    const interval = window.setInterval(() => {
+      const baseline = clockBaseline.current
+      const elapsed = matchStatus === 'active' ? Math.max(0, performance.now() - baseline.receivedAt) : 0
+      setClockDisplay({
+        white: Math.max(0, baseline.white - (matchStatus === 'active' && matchTurn === 'w' ? elapsed : 0)),
+        black: Math.max(0, baseline.black - (matchStatus === 'active' && matchTurn === 'b' ? elapsed : 0)),
+      })
+    }, 200)
+    return () => window.clearInterval(interval)
+  }, [activeMatchId, matchUpdatedAt, whiteTimeRemaining, blackTimeRemaining, matchStatus, matchTurn])
+
+  const whiteMs = clockDisplay.white
+  const blackMs = clockDisplay.black
 
   useEffect(() => {
     if (!activeMatch || activeMatch.status !== 'active') return
@@ -66,7 +74,7 @@ export const PlayerBanners: FC = () => {
 
   const opponentName = isOnlineMatch
     ? (myRole === 'w' ? activeMatch?.black_username : activeMatch?.white_username) || 'Opponent'
-    : 'Red Commander'
+    : 'Red Player'
 
   const myElo = user?.rating_elo ? `${user.rating_elo}` : 'Guest'
   const opponentElo = isOnlineMatch ? 'Ranked' : 'Normal'
@@ -75,12 +83,12 @@ export const PlayerBanners: FC = () => {
   const isOpponentTurn = turn === opponentColor
 
   return (
-    <div className="chess-player-banners-container">
+    <div className={`chess-player-banners-container ${gameMode === 'royal' ? 'has-royal-shop' : ''}`}>
       {/* ── Top Player Banner: Opponent ── */}
       <div className={`player-banner opponent-banner ${opponentColor === 'w' ? 'banner-blue' : 'banner-red'} ${isOpponentTurn ? 'active-turn' : ''}`}>
         <div className="banner-avatar-wrap">
           <div className="banner-avatar">
-            <span className="avatar-flag">{opponentColor === 'w' ? '👑' : '🏴‍☠️'}</span>
+            <span className="avatar-flag">{opponentColor === 'w' ? <Crown size={15} /> : <Shield size={15} />}</span>
           </div>
           {isOpponentTurn && <div className="turn-pulse-dot" title="Active Turn" />}
         </div>
@@ -127,11 +135,12 @@ export const PlayerBanners: FC = () => {
         )}
       </div>
 
+
       {/* ── Bottom Player Banner: Current Player (You) ── */}
       <div className={`player-banner player-banner-bottom ${myColor === 'w' ? 'banner-blue' : 'banner-red'} ${isMyTurn ? 'active-turn' : ''}`}>
         <div className="banner-avatar-wrap">
           <div className="banner-avatar">
-            <span className="avatar-flag">{myColor === 'w' ? '👑' : '🏴‍☠️'}</span>
+            <span className="avatar-flag">{myColor === 'w' ? <Crown size={15} /> : <Shield size={15} />}</span>
           </div>
           {isMyTurn && <div className="turn-pulse-dot" title="Active Turn" />}
         </div>

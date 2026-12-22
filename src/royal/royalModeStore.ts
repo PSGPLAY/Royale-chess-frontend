@@ -271,7 +271,7 @@ class RoyalModeStore {
    */
   awardCaptureReward = (player: PieceColor, capturedType: PieceType) => {
     if (this.state.gameMode !== 'royal') return
-    const reward = this.state.config.rewardPerCapture[capturedType] || 1
+    const reward = this.state.config.rewardPerCapture[capturedType] ?? 1
     const { maxCurrency } = this.state.config
     const current = this.state.wallets[player]
     const updated = Math.min(maxCurrency, current + reward)
@@ -282,13 +282,6 @@ class RoyalModeStore {
         [player]: updated,
       },
     })
-  }
-
-  /**
-   * Collects a treasure cauldron on the board (deprecated)
-   */
-  collectGoldPot = (_square: SquareName, _collector: PieceColor): boolean => {
-    return false
   }
 
   /**

@@ -13,8 +13,19 @@
 class AudioEngine {
   private ctx: AudioContext | null = null
   private masterGain: GainNode | null = null
+  private sfxGain: GainNode | null = null
   private _masterVolume = 0.75
+  private _sfxVolume = 1.0
+  private _ambientVolume = 0.5
   private _isMuted = false
+
+  // Ambient nodes
+  private ambientSource: AudioBufferSourceNode | null = null
+  private ambientGain: GainNode | null = null
+  private ambientFilter: BiquadFilterNode | null = null
+  private ambientLfo: OscillatorNode | null = null
+  private ambientLfoGain: GainNode | null = null
+  private isAmbientRunning = false
 
   // ─── Lazy AudioContext Bootstrap ──────────────────────────────────────────
 
@@ -25,6 +36,10 @@ class AudioEngine {
       this.masterGain = this.ctx.createGain()
       this.masterGain.gain.value = this._isMuted ? 0 : this._masterVolume
       this.masterGain.connect(this.ctx.destination)
+
+      this.sfxGain = this.ctx.createGain()
+      this.sfxGain.gain.value = this._sfxVolume
+      this.sfxGain.connect(this.masterGain)
     }
     if (this.ctx.state === 'suspended') {
       void this.ctx.resume()
@@ -37,6 +52,11 @@ class AudioEngine {
     return this.masterGain!
   }
 
+  private getSfxOut(): GainNode {
+    this.getCtx()
+    return this.sfxGain!
+  }
+
   // ─── Volume & Mute Controls ───────────────────────────────────────────────
 
   get masterVolume(): number {
@@ -45,6 +65,32 @@ class AudioEngine {
 
   get isMuted(): boolean {
     return this._isMuted
+  }
+
+  get sfxVolume(): number {
+    return this._sfxVolume
+  }
+
+  get ambientVolume(): number {
+    return this._ambientVolume
+  }
+
+  setSfxVolume(v: number): void {
+    this._sfxVolume = Math.max(0, Math.min(1, v))
+    if (this.sfxGain && this.ctx) {
+      this.sfxGain.gain.setTargetAtTime(this._sfxVolume, this.ctx.currentTime, 0.04)
+    }
+  }
+
+  setAmbientVolume(v: number): void {
+    this._ambientVolume = Math.max(0, Math.min(1, v))
+    if (this.ambientGain && this.ctx) {
+      this.ambientGain.gain.setTargetAtTime(
+        this._isMuted ? 0 : this._ambientVolume * 0.35,
+        this.ctx.currentTime,
+        0.05
+      )
+    }
   }
 
   setMasterVolume(v: number): void {
@@ -77,7 +123,7 @@ class AudioEngine {
     try {
       const ctx = this.getCtx()
       const t = ctx.currentTime
-      const out = this.getMaster()
+      const out = this.getSfxOut()
 
       // Primary body thump (wood resonance drop)
       const osc = ctx.createOscillator()
@@ -129,7 +175,7 @@ class AudioEngine {
     try {
       const ctx = this.getCtx()
       const t = ctx.currentTime
-      const out = this.getMaster()
+      const out = this.getSfxOut()
 
       // 1. Heavy low body knock
       const osc1 = ctx.createOscillator()
@@ -195,7 +241,7 @@ class AudioEngine {
     try {
       const ctx = this.getCtx()
       const t = ctx.currentTime
-      const out = this.getMaster()
+      const out = this.getSfxOut()
 
       const notes = [
         { freq: 659.25, time: 0.0, dur: 0.28 }, // E5
@@ -230,7 +276,7 @@ class AudioEngine {
     try {
       const ctx = this.getCtx()
       const t = ctx.currentTime
-      const out = this.getMaster()
+      const out = this.getSfxOut()
 
       // Primary coin ring (pure high bell)
       const coins = [
@@ -269,7 +315,7 @@ class AudioEngine {
     try {
       const ctx = this.getCtx()
       const t = ctx.currentTime
-      const out = this.getMaster()
+      const out = this.getSfxOut()
 
       const coins = [
         { freq: 2093.0, time: 0.0, dur: 0.18, vol: 0.35 },
@@ -305,7 +351,7 @@ class AudioEngine {
     try {
       const ctx = this.getCtx()
       const t = ctx.currentTime
-      const out = this.getMaster()
+      const out = this.getSfxOut()
 
       const notes = [523.25, 659.25, 783.99, 1046.5, 1318.5] // C5, E5, G5, C6, E6
       notes.forEach((freq, idx) => {
@@ -337,7 +383,7 @@ class AudioEngine {
     try {
       const ctx = this.getCtx()
       const t = ctx.currentTime
-      const out = this.getMaster()
+      const out = this.getSfxOut()
 
       // Major chord stack: C4, G4, C5, E5, G5
       const chords = [
@@ -380,7 +426,7 @@ class AudioEngine {
     try {
       const ctx = this.getCtx()
       const t = ctx.currentTime
-      const out = this.getMaster()
+      const out = this.getSfxOut()
 
       const chord = [392.0, 493.88, 587.33] // G, B, D gentle fade
       chord.forEach((freq) => {
@@ -407,7 +453,7 @@ class AudioEngine {
     try {
       const ctx = this.getCtx()
       const t = ctx.currentTime
-      const out = this.getMaster()
+      const out = this.getSfxOut()
 
       const osc = ctx.createOscillator()
       const g = ctx.createGain()
@@ -427,13 +473,107 @@ class AudioEngine {
     }
   }
 
-  // ─── Ambient controls (Quiet / Optional) ──────────────────────────────────
-  startAmbient(): void {
-    // Kept ultra quiet & optional
+  // ─── Ambient Sea FX & Ocean Breeze Synthesis ────────────────────────────
+  startAmbient(vol?: number): void {
+    if (this.isAmbientRunning) {
+      if (vol !== undefined) this.setAmbientVolume(vol)
+      return
+    }
+
+    try {
+      const ctx = this.getCtx()
+      if (vol !== undefined) this._ambientVolume = Math.max(0, Math.min(1, vol))
+
+      // 4-second brownian-like noise buffer for ocean breeze/water
+      const bufferSize = ctx.sampleRate * 4
+      const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate)
+      const data = buffer.getChannelData(0)
+      let lastOut = 0.0
+      for (let i = 0; i < bufferSize; i++) {
+        const white = Math.random() * 2 - 1
+        data[i] = (lastOut + 0.02 * white) / 1.02
+        lastOut = data[i]
+        data[i] *= 3.5 // compensation
+      }
+
+      const noiseSource = ctx.createBufferSource()
+      noiseSource.buffer = buffer
+      noiseSource.loop = true
+
+      // Gentle lowpass filter simulating ocean waves
+      const filter = ctx.createBiquadFilter()
+      filter.type = 'lowpass'
+      filter.frequency.setValueAtTime(320, ctx.currentTime)
+      filter.Q.setValueAtTime(1.2, ctx.currentTime)
+
+      // LFO for natural wave swell (period ~ 6.5 seconds)
+      const lfo = ctx.createOscillator()
+      lfo.frequency.setValueAtTime(0.15, ctx.currentTime)
+      const lfoGain = ctx.createGain()
+      lfoGain.gain.setValueAtTime(180, ctx.currentTime)
+      lfo.connect(lfoGain)
+      lfoGain.connect(filter.frequency)
+
+      // Ambient gain node
+      const gain = ctx.createGain()
+      const targetGain = this._isMuted ? 0 : this._ambientVolume * 0.35
+      gain.gain.setValueAtTime(0.001, ctx.currentTime)
+      gain.gain.linearRampToValueAtTime(targetGain, ctx.currentTime + 0.6)
+
+      // Connect pipeline: noise -> filter -> gain -> masterGain
+      noiseSource.connect(filter)
+      filter.connect(gain)
+      gain.connect(this.getMaster())
+
+      noiseSource.start()
+      lfo.start()
+
+      this.ambientSource = noiseSource
+      this.ambientFilter = filter
+      this.ambientLfo = lfo
+      this.ambientLfoGain = lfoGain
+      this.ambientGain = gain
+      this.isAmbientRunning = true
+    } catch {
+      // AudioContext safe catch
+    }
   }
 
   stopAmbient(): void {
-    // No-op
+    if (!this.isAmbientRunning) return
+    try {
+      if (this.ambientGain && this.ctx) {
+        this.ambientGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.15)
+      }
+      setTimeout(() => {
+        try {
+          this.ambientSource?.stop()
+          this.ambientSource?.disconnect()
+          this.ambientLfo?.stop()
+          this.ambientLfo?.disconnect()
+          this.ambientLfoGain?.disconnect()
+          this.ambientFilter?.disconnect()
+          this.ambientGain?.disconnect()
+        } catch {
+          // ignore
+        }
+        this.ambientSource = null
+        this.ambientFilter = null
+        this.ambientLfo = null
+        this.ambientLfoGain = null
+        this.ambientGain = null
+        this.isAmbientRunning = false
+      }, 200)
+    } catch {
+      this.isAmbientRunning = false
+    }
+  }
+
+  playTestSound(kind: 'move' | 'capture' | 'check' | 'chime' = 'move'): void {
+    if (kind === 'move') this.playMove()
+    else if (kind === 'capture') this.playCapture()
+    else if (kind === 'check') this.playCheck()
+    else this.playPromotion()
   }
 }
 
